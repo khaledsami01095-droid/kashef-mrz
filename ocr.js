@@ -72,7 +72,7 @@
       // أكتر سطر فيه «<» هو غالباً سطر من الـ MRZ؛ بناخد حواليه سطر فوق وسطر تحت والقراية بعد كده بتختار
       const lt = (l) => (l.text.match(/</g) || []).length;
       const best = L.reduce((m, l) => (lt(l) > lt(m) ? l : m));
-      if (lt(best) < 6) continue;
+      if (lt(best) < 3) continue;
       const lh = best.bbox.y1 - best.bbox.y0;
       const band = L.filter((l) => Math.abs((l.bbox.y0 + l.bbox.y1) / 2 - (best.bbox.y0 + best.bbox.y1) / 2) < lh * 3);
       const x0 = Math.min(...band.map((l) => l.bbox.x0)), x1 = Math.max(...band.map((l) => l.bbox.x1));
