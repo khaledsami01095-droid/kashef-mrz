@@ -39,7 +39,7 @@
   const TO_ALPHA = { 0: "O", 1: "I", 2: "Z", 5: "S", 8: "B", 6: "G" };
   const NUMERIC = ["passport_cd", "dob", "dob_cd", "expiry", "expiry_cd", "composite_cd"];
   const ALPHA = ["doc_type", "issuer", "name", "nationality", "sex"];
-  const CONF = { 0: "OQD8", O: "0QD", Q: "0O", D: "0O", 1: "IL7", I: "1L", L: "1I", 7: "1Z", 2: "Z", Z: "27", 5: "S6", S: "58", 8: "B3", B: "8", 6: "G5", G: "6", 3: "8", 4: "A", A: "4", "<": "KC", K: "<", C: "<" };
+  const CONF = { 0: "OQD8", O: "0QD", Q: "0O", D: "0O", 1: "IL7T", I: "1L", L: "1I", 7: "1Z", T: "1", M: "RN", R: "M", N: "HM", H: "N", U: "V0", V: "U", W: "V", 2: "Z", Z: "27", 5: "S6", S: "58", 8: "B3", B: "8", 6: "G5", G: "6", 3: "8", 4: "A", A: "4", "<": "KC", K: "<", C: "<" };
   const fixFillers = (s) => s.replace(/[<KLC]{4,}/g, (m) => "<".repeat(m.length)).replace(/(?<=<)[KLC](?=<)/g, "<");
   function clean(l1, l2) {
     const fixes = [];
@@ -158,8 +158,9 @@
       c.status = "read_error"; c.message += " — غالباً خطأ في قراءة الصورة، راجع الحرف ده";
     }
   }
-  function tryRepair(a, b, checks, today) {
-    const reps = checks.filter((c) => c.status === "fail").flatMap((c) => (c.repair || []).slice(0, 1));
+  function tryRepair(a, b, checks, today, lowConf) {
+    const weak = lowConf ? new Set(lowConf.map(([l, p]) => l + ":" + p)) : null;
+    const reps = checks.filter((c) => c.status === "fail").flatMap((c) => (c.repair || []).filter(([l, p]) => !weak || weak.has(l + ":" + p)).slice(0, 1));
     if (!reps.length) return;
     const l = [[...fit(a)], [...fit(b)]];
     reps.forEach(([ln, pos, alt]) => { l[ln - 1][pos] = alt; });
@@ -178,7 +179,7 @@
     }
     const p = parse(a, b), checks = runAll(a, b, p, today);
     if (lowConf && lowConf.length) markRead(checks, lowConf);
-    if (source === "image") tryRepair(a, b, checks, today);
+    if (source === "image") tryRepair(a, b, checks, today, lowConf);
     const [s, level] = score(checks);
     const [dob] = parseDate(p.dob, "dob", today), [exp] = parseDate(p.expiry, "expiry", today), nat = p.nationality.replace(/</g, "");
     const fields = { surname: p.surname, given_names: p.given_names, passport_no: rstripLt(p.passport_no), nationality: nat, nationality_ar: AR[nat] || "", issuer: p.issuer.replace(/</g, ""), dob: dob ? iso(dob) : p.dob, sex: { M: "ذكر", F: "أنثى", "<": "غير محدد" }[p.sex] || p.sex, expiry: exp ? iso(exp) : p.expiry, personal_no: rstripLt(p.personal_no) };
@@ -234,6 +235,6 @@
     return out;
   }
 
-  G.MRZEngine = { check, samples, compute };
+  G.MRZEngine = { check, samples, compute, randomMrz, isCountry: (c) => CODES.has(c) };
   if (typeof module !== "undefined") module.exports = G.MRZEngine;
 })(typeof window !== "undefined" ? window : globalThis);

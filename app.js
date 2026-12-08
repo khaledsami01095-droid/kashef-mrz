@@ -1,7 +1,5 @@
 "use strict";
 const $ = (s) => document.querySelector(s);
-const TESS = "https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js";
-const WL = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789<";
 let lowConf = null;          // [[line,pos]] من قراءة الصورة
 let source = "text";
 let lastReport = null;
@@ -126,68 +124,13 @@ function render(r) {
   $("#result").scrollIntoView({ behavior: "smooth", block: "start" });
 }
 
-// ---------- قراءة الصورة (OCR جوه المتصفح) ----------
-let workerP = null;
-function loadScript(src) {
-  return new Promise((ok, no) => { const s = document.createElement("script"); s.src = src; s.onload = ok; s.onerror = () => no(new Error("تحميل مكتبة القراءة فشل — محتاج إنترنت أول مرة")); document.head.appendChild(s); });
-}
-async function getWorker(status) {
-  if (!workerP) workerP = (async () => {
-    if (!window.Tesseract) await loadScript(TESS);
-    const w = await Tesseract.createWorker("eng", 1, { logger: (m) => m.status === "recognizing text" && status(`بقرا الحروف… ${Math.round(m.progress * 100)}%`) });
-    await w.setParameters({ tessedit_char_whitelist: WL, tessedit_pageseg_mode: "6", preserve_interword_spaces: "0" });
-    return w;
-  })().catch((e) => { workerP = null; throw e; });
-  return workerP;
-}
-
+// ---------- قراءة الصورة (ocr.js) ----------
 function setStatus(msg, err) { const s = $("#ocrstatus"); s.classList.remove("hidden"); s.classList.toggle("err", !!err); s.textContent = msg; }
-
 function loadImage(file) {
   return new Promise((ok, no) => { const img = new Image(); img.onload = () => ok(img); img.onerror = () => no(new Error("الصورة مش مقروءة")); img.src = URL.createObjectURL(file); });
 }
-
-// بيرجع كانفاس لجزء من الصورة بعد تحويله رمادي وتقوية التباين
-function region(img, top, height) {
-  const scale = Math.min(1, 2200 / img.naturalWidth) * (img.naturalWidth < 1000 ? 2 : 1);
-  const w = Math.round(img.naturalWidth * scale), sy = Math.round(img.naturalHeight * top), sh = Math.round(img.naturalHeight * height);
-  const h = Math.round(sh * scale);
-  const c = document.createElement("canvas"); c.width = w; c.height = h;
-  const x = c.getContext("2d", { willReadFrequently: true });
-  x.drawImage(img, 0, sy, img.naturalWidth, sh, 0, 0, w, h);
-  const d = x.getImageData(0, 0, w, h), p = d.data;
-  let lo = 255, hi = 0;
-  for (let i = 0; i < p.length; i += 4) { const g = 0.299 * p[i] + 0.587 * p[i + 1] + 0.114 * p[i + 2]; p[i] = g; if (g < lo) lo = g; if (g > hi) hi = g; }
-  const k = 255 / Math.max(1, hi - lo);
-  for (let i = 0; i < p.length; i += 4) { const g = (p[i] - lo) * k; p[i] = p[i + 1] = p[i + 2] = g; }
-  x.putImageData(d, 0, 0);
-  return c;
-}
-
-function linesFrom(data) {
-  const out = [];
-  (data.blocks || []).forEach((b) => (b.paragraphs || []).forEach((pg) => (pg.lines || []).forEach((ln) => {
-    const chars = [];
-    (ln.words || []).forEach((w) => (w.symbols || []).forEach((s) => {
-      [...(s.text || "").toUpperCase()].forEach((ch) => { if (WL.includes(ch)) chars.push([ch, s.confidence]); });
-    }));
-    if (chars.length) out.push(chars);
-  })));
-  return out;
-}
-
-function pickPair(lines) {
-  const cand = lines.filter((l) => l.length >= 30);
-  for (let i = 0; i < cand.length - 1; i++) if (cand[i][0][0] === "P") return [cand[i], cand[i + 1]];
-  if (cand.length >= 2) return cand.slice(-2);
-  return null;
-}
-
-function to44(chars) {
-  let c = chars.slice(0, 44);
-  while (c.length < 44) c.push(["<", 0]);
-  return c;
-}
+// نسخّن موديل القراءة أول ما المستخدم يفتح تاب الصورة، علشان أول فحص يبقى أسرع
+document.querySelector('[data-tab="image"]').addEventListener("click", () => MRZOCR.getWorker("mrz").catch(() => {}), { once: true });
 
 $("#file").addEventListener("change", async (e) => {
   const file = e.target.files[0]; if (!file) return;
@@ -195,22 +138,13 @@ $("#file").addEventListener("change", async (e) => {
   try {
     const img = await loadImage(file);
     $("#preview").src = img.src; $("#imgbox").classList.remove("hidden");
-    setStatus("بجهّز نموذج قراءة الحروف… (أول مرة بس بياخد ثواني)");
-    const w = await getWorker(setStatus);
-    let pair = null;
-    for (const [top, h] of [[0.6, 0.4], [0.45, 0.55], [0, 1]]) {
-      const { data } = await w.recognize(region(img, top, h), {}, { blocks: true, text: true });
-      pair = pickPair(linesFrom(data));
-      if (pair) break;
-    }
-    if (!pair) { setStatus("ملقيتش سطري الـ MRZ في الصورة. قرّب الكاميرا على السطرين اللي تحت الصفحة، أو اكتبهم بإيدك تحت.", true); return; }
-    const [a, b] = pair.map(to44);
-    $("#l1").value = a.map((x) => x[0]).join("");
-    $("#l2").value = b.map((x) => x[0]).join("");
-    lowConf = [];
-    [a, b].forEach((l, k) => l.forEach(([, conf], i) => { if (conf < 70) lowConf.push([k + 1, i]); }));
-    source = "image"; updateCount();
-    $("#confhint").textContent = lowConf.length ? `في ${lowConf.length} حرف القراءة فيهم مش أكيدة — راجع السطرين قبل الفحص لو حابب.` : "";
+    setStatus("بجهّز موديل قراءة حروف الجوازات… (أول مرة بس بياخد ثواني)");
+    const r = await MRZOCR.read(img, { onStatus: setStatus });
+    if (!r) { setStatus("ملقيتش سطري الـ MRZ في الصورة. قرّب الكاميرا على السطرين اللي تحت الصفحة وخليهم مستقيمين، أو اكتبهم بإيدك تحت.", true); return; }
+    $("#l1").value = r.line1; $("#l2").value = r.line2;
+    lowConf = r.lowConf; source = "image"; updateCount();
+    $("#confhint").textContent = r.unclear ? "⚠️ الصورة مش واضحة كفاية — النتيجة ممكن تتأثر. صوّر تاني في إضاءة أحسن والسطرين مستقيمين وقريبين."
+      : lowConf.length ? `في ${lowConf.length} حرف القراءة فيهم مش أكيدة — راجع السطرين لو حابب.` : "";
     setStatus("✓ اتقرا السطرين. راجعهم لو حابب، والفحص شغال دلوقتي.");
     runCheck();
   } catch (err) { setStatus(err.message || "حصلت مشكلة في قراءة الصورة", true); }
