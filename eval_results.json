@@ -1,0 +1,51 @@
+{
+ "seed": 42,
+ "clean_samples": 10000,
+ "tamper_samples_per_type": 2000,
+ "false_positive_rate": 0.0,
+ "by_type": [
+  {
+   "type": "name_char",
+   "label": "تغيير حرف في الاسم",
+   "flagged": 0.0,
+   "suspicious": 0.0
+  },
+  {
+   "type": "dob_digit",
+   "label": "تغيير رقم في تاريخ الميلاد",
+   "flagged": 100.0,
+   "suspicious": 100.0
+  },
+  {
+   "type": "expiry_digit",
+   "label": "تغيير رقم في تاريخ الانتهاء (تمديد الصلاحية)",
+   "flagged": 100.0,
+   "suspicious": 100.0
+  },
+  {
+   "type": "passport_digit",
+   "label": "تغيير رقم في رقم الجواز",
+   "flagged": 95.9,
+   "suspicious": 95.9
+  },
+  {
+   "type": "nationality",
+   "label": "تغيير الجنسية",
+   "flagged": 0.0,
+   "suspicious": 0.0
+  },
+  {
+   "type": "check_digit_only",
+   "label": "تغيير رقم تحقق بس",
+   "flagged": 100.0,
+   "suspicious": 100.0
+  },
+  {
+   "type": "recompute",
+   "label": "تغيير تاريخ الميلاد مع إعادة حساب كل أرقام التحقق (تزوير محترف)",
+   "flagged": 0.1,
+   "suspicious": 0.1
+  }
+ ],
+ "seconds": 2.7
+}

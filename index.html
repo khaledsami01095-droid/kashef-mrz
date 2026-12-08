@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0f2a3d">
+<title>كاشف — فحص جوازات السفر</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand">
+    <svg viewBox="0 0 24 24" width="30" height="30" aria-hidden="true"><path fill="currentColor" d="M12 2 4 5v6c0 5 3.4 9.3 8 11 4.6-1.7 8-6 8-11V5l-8-3zm0 6a3 3 0 1 1 0 6 3 3 0 0 1 0-6z"/></svg>
+    <div><h1>كاشف</h1><p>فحص سطور الـ MRZ في جوازات السفر وكشف التلاعب</p></div>
+  </div>
+</header>
+
+<main>
+  <nav class="tabs" role="tablist">
+    <button class="tab active" data-tab="image">📷 صورة الجواز</button>
+    <button class="tab" data-tab="text">⌨️ كتابة السطرين</button>
+    <button class="tab" data-tab="about">📊 الدقة وطريقة العمل</button>
+  </nav>
+
+  <section id="tab-image" class="panel active">
+    <label class="drop" id="drop">
+      <input type="file" id="file" accept="image/*" capture="environment" hidden>
+      <span class="big">📷</span>
+      <b>صوّر صفحة البيانات أو ارفع صورة</b>
+      <small>خلي السطرين اللي تحت الصفحة واضحين ومستقيمين</small>
+    </label>
+    <div id="imgbox" class="imgbox hidden"><img id="preview" alt="صورة الجواز"></div>
+    <div id="ocrstatus" class="status hidden"></div>
+  </section>
+
+  <section id="tab-text" class="panel">
+    <div class="samples" id="samples"></div>
+  </section>
+
+  <section id="editor" class="card">
+    <h2>سطور الـ MRZ</h2>
+    <label class="mrz-label">السطر الأول <span class="count" id="c1">0/44</span></label>
+    <input id="l1" class="mrz" spellcheck="false" autocomplete="off" autocapitalize="characters" placeholder="P<EGYHASSAN<<AHMED<<<<<<<<<<<<<<<<<<<<<<<<<<">
+    <label class="mrz-label">السطر التاني <span class="count" id="c2">0/44</span></label>
+    <input id="l2" class="mrz" spellcheck="false" autocomplete="off" autocapitalize="characters" placeholder="A123456784EGY9001014M3001018<<<<<<<<<<<<<<02">
+    <p class="hint" id="confhint"></p>
+    <button id="go" class="btn primary">افحص</button>
+  </section>
+
+  <section id="result" class="hidden"></section>
+
+  <section id="tab-about" class="panel">
+    <div class="card">
+      <h2>الموقع بيشتغل إزاي؟</h2>
+      <ol class="steps">
+        <li><b>قراءة الصورة:</b> نموذج ذكاء اصطناعي للتعرف على الحروف (OCR) بيشتغل جوه المتصفح نفسه، فالصورة مابتتبعتش لأي سيرفر ومابتتحفظش.</li>
+        <li><b>تصحيح القراءة:</b> الحروف اللي بتتلخبط (O و0، I و1، S و5، B و8) بتتصلّح حسب نوع الخانة، والحرف اللي القراءة فيه ضعيفة بيتعلّم.</li>
+        <li><b>أكتر من 20 فحص</b> حسب معيار ICAO Doc 9303: أرقام التحقق الخمسة، صحة التواريخ، الصلاحية، العمر، الجنس، أكواد الدول، صيغة الاسم، وشكل رقم الجواز حسب الدولة.</li>
+        <li><b>درجة اشتباه من 100</b> بأوزان حسب خطورة كل فحص، وتقرير بيقول السبب بالظبط ومكان الحرف.</li>
+        <li><b>بيفرّق بين غلطة القراءة والتزوير:</b> لو الفحص فشل عند حرف القراءة فيه ضعيفة، بيقول «راجع الحرف» بدل ما يتهم الجواز.</li>
+      </ol>
+    </div>
+    <div class="card">
+      <h2>القياس على بيانات مولّدة</h2>
+      <p class="muted">مفيش داتا حقيقية لجوازات مزورة متاحة (بيانات سرية)، فعملنا مولّد بيطلع جوازات وهمية بأرقام تحقق صحيحة 100%، وبعدين بيتلاعب فيها بأنواع مختلفة، ونقيس النظام عليها.</p>
+      <div id="stats">جاري التحميل…</div>
+    </div>
+    <div class="card warn-card">
+      <h2>حدود النظام (بأمانة)</h2>
+      <ul>
+        <li>السطر الأول (الاسم والدولة) والجنسية مش داخلين في حسبة أرقام التحقق حسب المعيار الدولي، فتغييرهم مابيتكشفش من الـ MRZ لوحده.</li>
+        <li>المزوّر المحترف اللي بيعيد حساب أرقام التحقق مش هيتكشف من الـ MRZ. الحل في المرحلة الجاية: مقارنة الـ MRZ بالبيانات المطبوعة في الصفحة، وقراءة الشريحة الإلكترونية (NFC).</li>
+        <li>علشان كده النتيجة «مؤشر اشتباه» مش حكم نهائي.</li>
+      </ul>
+    </div>
+  </section>
+</main>
+
+<footer class="foot">🔒 الصورة بتتقري على جهازك ومابتتحفظش · النتيجة مؤشر اشتباه مش حكم قانوني</footer>
+
+<script src="engine.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
