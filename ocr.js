@@ -57,7 +57,7 @@
     return best;
   }
   // بندوّر على مكان سطري الـ MRZ في الصورة كلها (السطور اللي فيها «<» كتير)، ونرجّع مستطيلهم وميلهم
-  async function locate(w, img) {
+  async function locate(w, img, minLt = 6) {
     const iw = img.naturalWidth || img.width, ih = img.naturalHeight || img.height;
     const out = [];
     for (const [W, pre] of [[1600, (c) => c], [2400, (c) => c], [1600, stretch]]) {
@@ -72,7 +72,7 @@
       // أكتر سطر فيه «<» هو غالباً سطر من الـ MRZ؛ بناخد حواليه سطر فوق وسطر تحت والقراية بعد كده بتختار
       const lt = (l) => (l.text.match(/</g) || []).length;
       const best = L.reduce((m, l) => (lt(l) > lt(m) ? l : m));
-      if (lt(best) < 3) continue;
+      if (lt(best) < minLt) continue;
       const lh = best.bbox.y1 - best.bbox.y0;
       const band = L.filter((l) => Math.abs((l.bbox.y0 + l.bbox.y1) / 2 - (best.bbox.y0 + best.bbox.y1) / 2) < lh * 3);
       const x0 = Math.min(...band.map((l) => l.bbox.x0)), x1 = Math.max(...band.map((l) => l.bbox.x1));
@@ -158,7 +158,8 @@
     const found = [];
     let step = 0;
     onStatus("بدوّر على مكان السطرين في الصورة…");
-    const boxes = await locate(w, img).catch(() => []);
+    let boxes = await locate(w, img).catch(() => []);
+    if (!boxes.length) boxes = await locate(w, img, 3).catch(() => []); // صورة مهزوزة: بنقبل سطر فيه «<» أقل
     const ih = img.naturalHeight || img.height;
     const srcs = [...boxes.map((b) => (tw) => cropRot(img, b, b.ang, tw)), ...regions.map(([top, h]) => (tw) => toCanvas(img, top, h, tw))];
     for (const src of srcs) {
