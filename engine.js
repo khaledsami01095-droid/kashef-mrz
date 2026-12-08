@@ -153,14 +153,16 @@
     return [s, CFG.levels.find(([lim]) => s < lim)[1]];
   }
   function markRead(checks, low) {
-    const weak = new Set(low.map(([l, p]) => l + ":" + p));
+    const weak = new Set(low.filter((x) => x.length < 3).map(([l, p]) => l + ":" + p));
     for (const c of checks) if (c.status === "fail" && c.positions.some(([ln, a, b]) => { for (let i = a; i < b; i++) if (weak.has(ln + ":" + i)) return true; return false; })) {
       c.status = "read_error"; c.message += " — غالباً خطأ في قراءة الصورة، راجع الحرف ده";
     }
   }
   function tryRepair(a, b, checks, today, lowConf) {
-    const weak = lowConf ? new Set(lowConf.map(([l, p]) => l + ":" + p)) : null;
-    const reps = checks.filter((c) => c.status === "fail").flatMap((c) => (c.repair || []).filter(([l, p]) => !weak || weak.has(l + ":" + p)).slice(0, 1));
+    // الحرف لازم يكون ضعيف، ولو القراءة قالت الحروف اللي شافتها، البديل لازم يكون منهم
+    const weak = lowConf ? new Map(lowConf.map(([l, p, seen]) => [l + ":" + p, seen == null ? null : String(seen)])) : null;
+    const allowed = ([l, p, alt]) => !weak || (weak.has(l + ":" + p) && (weak.get(l + ":" + p) === null || weak.get(l + ":" + p).includes(alt)));
+    const reps = checks.filter((c) => c.status === "fail").flatMap((c) => (c.repair || []).filter(allowed).slice(0, 1));
     if (!reps.length) return;
     const l = [[...fit(a)], [...fit(b)]];
     reps.forEach(([ln, pos, alt]) => { l[ln - 1][pos] = alt; });

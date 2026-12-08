@@ -123,6 +123,15 @@
       }
       if (found.length) break; // لقينا السطرين في المنطقة دي
     }
+    // خطة بديلة: لو أرقام التحقق ماعدّتش (مثلاً الصورة بخط غير OCR-B زي سكرين شوت)، نجرب الموديل العام
+    const bestScore = found.reduce((m, f) => Math.max(m, f.score), -99);
+    if (lang !== "eng" && bestScore < 58) {
+      onStatus("بجرب طريقة قراءة تانية…");
+      const alt = await read(img, { lang: "eng", onStatus });
+      // الخط مش خط جوازات، فمعلومة «اتفاق القرايات» مش موثوقة: نسيب الحكم لأرقام التحقق
+      // بنقبلها بس لو كل أرقام التحقق عدّت فيها، علشان الجواز المزوّر مايعدّيش من الطريق ده
+      if (alt && rate(alt.line1, alt.line2) >= 58) return { ...alt, fallback: true };
+    }
     return found.length ? finish(found) : null;
   }
 
@@ -150,14 +159,14 @@
     const tryFix = (positions, ok) => {
       const opts = [];
       for (const i of positions) {
-        const [ch, cf] = B[i]; if (cf >= 70) continue;
-        for (const alt of CONF[ch] || "") {
+        const [ch, cf, seen] = B[i]; if (cf >= 70) continue;
+        for (const alt of (seen != null ? seen : CONF[ch] || "")) {
           if (DIGITS_ONLY.has(i) && !/\d/.test(alt)) continue;
           const t = s(); const cand = t.slice(0, i) + alt + t.slice(i + 1);
           if (ok(cand)) opts.push([cf, i, alt]);
         }
       }
-      if (opts.length === 1 || (opts.length > 1 && opts.sort((a, b) => a[0] - b[0])[0][0] + 15 < opts[1][0])) { const [, i, alt] = opts[0]; B[i] = [alt, 40]; return true; }
+      if (opts.length === 1 || (opts.length > 1 && opts.sort((a, b) => a[0] - b[0])[0][0] + 15 < opts[1][0])) { const [, i, alt] = opts[0]; B[i] = [alt, 40, B[i][0]]; return true; }
       return false;
     };
     for (const sp of SPANS) if (!cdOk(s(), sp)) tryFix([...Array(sp[1] - sp[0] + 1).keys()].map((k) => sp[0] + k), (c) => cdOk(c, sp));
@@ -178,14 +187,15 @@
       all.forEach((f) => { const wgt = 1 + Math.max(0, f.score) / 10; t[f[key][i][0]] = (t[f[key][i][0]] || 0) + wgt; tot += wgt; });
       const [ch, wv] = Object.entries(t).sort((a, b) => b[1] - a[1])[0];
       const agree = wv / tot, tcf = best[key][i][1];
-      return [ch, n >= 2 ? (agree >= 0.75 ? 90 : 40) : tcf];
+      const seen = Object.keys(t).filter((c) => c !== ch).join("");
+      return [ch, n >= 2 ? (agree >= 0.75 ? 90 : 40) : tcf, n >= 2 ? seen : null];
     });
     let A = vote("A"), B = vote("B");
     const j = (x) => x.map((c) => c[0]).join("");
     if (rate(j(A), j(B)) < best.score) { A = best.A.map((c, i) => [c[0], A[i][1]]); B = best.B.map((c, i) => [c[0], B[i][1]]); }
     B = autoFix(B).B;
     const low = [];
-    [A, B].forEach((l, k) => l.forEach(([, cf], i) => { if (cf < 70) low.push([k + 1, i]); }));
+    [A, B].forEach((l, k) => l.forEach(([, cf, seen], i) => { if (cf < 70) low.push(seen ? [k + 1, i, seen] : [k + 1, i]); }));
     // لو حروف كتير في السطر التاني مش متفق عليها، الصورة نفسها مش واضحة:
     // مانعتبرش أي فشل «غلطة قراءة» (علشان مانعدّيش مزوّر)، ونطلب صورة أوضح
     const weak2 = low.filter(([l]) => l === 2).length;

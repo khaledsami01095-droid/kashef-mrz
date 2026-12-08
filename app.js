@@ -144,6 +144,7 @@ $("#file").addEventListener("change", async (e) => {
     $("#l1").value = r.line1; $("#l2").value = r.line2;
     lowConf = r.lowConf; source = "image"; updateCount();
     $("#confhint").textContent = r.unclear ? "⚠️ الصورة مش واضحة كفاية — النتيجة ممكن تتأثر. صوّر تاني في إضاءة أحسن والسطرين مستقيمين وقريبين."
+      : r.fallback ? "الخط في الصورة مش خط الجوازات المعتاد (OCR-B)، فاتقرت بطريقة عامة — راجع السطرين."
       : lowConf.length ? `في ${lowConf.length} حرف القراءة فيهم مش أكيدة — راجع السطرين لو حابب.` : "";
     setStatus("✓ اتقرا السطرين. راجعهم لو حابب، والفحص شغال دلوقتي.");
     runCheck();
