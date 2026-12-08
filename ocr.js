@@ -41,34 +41,46 @@
     const c = document.createElement("canvas"); c.width = w; c.height = h;
     const x = c.getContext("2d", { willReadFrequently: true });
     x.imageSmoothingQuality = "high"; x.fillStyle = "#fff"; x.fillRect(0, 0, w, h);
-    x.translate(w / 2, h / 2); x.rotate(-ang); x.scale(scale, scale);
+    x.translate(w / 2, h / 2); x.rotate(ang); x.scale(scale, scale);
     x.drawImage(img, -(r.x + r.w / 2), -(r.y + r.h / 2));
     return c;
+  }
+  // الميل: بنجرب زوايا ونختار اللي السطور فيها بتبقى أفقية (توزيع الحبر على الصفوف بيبقى أحدّ)
+  function deskew(img, box) {
+    let best = 0, bv = -1;
+    for (let d = -10; d <= 10; d += 0.5) {
+      const a = (d * Math.PI) / 180, c = cropRot(img, box, a, 500), o = gray(c), rows = new Float64Array(o.h);
+      for (let y = 0; y < o.h; y++) { let s = 0; for (let x = 0; x < o.w; x++) s += 255 - o.g[y * o.w + x]; rows[y] = s; }
+      let v = 0; for (let y = 1; y < o.h; y++) v += (rows[y] - rows[y - 1]) ** 2;
+      if (v > bv) { bv = v; best = a; }
+    }
+    return best;
   }
   // بندوّر على مكان سطري الـ MRZ في الصورة كلها (السطور اللي فيها «<» كتير)، ونرجّع مستطيلهم وميلهم
   async function locate(w, img) {
     const iw = img.naturalWidth || img.width, ih = img.naturalHeight || img.height;
     const out = [];
-    for (const W of [1600, 2400]) {
-      const k = W / iw, c = stretch(toCanvas(img, 0, 1, W));
+    for (const [W, pre] of [[1600, (c) => c], [2400, (c) => c], [1600, stretch]]) {
+      const k = W / iw, c = pre(toCanvas(img, 0, 1, W));
       const { data } = await w.recognize(c, {}, { blocks: true });
       const L = [];
       (data.blocks || []).forEach((b) => (b.paragraphs || []).forEach((pg) => (pg.lines || []).forEach((ln) => {
         const t = (ln.text || "").replace(/\s/g, "");
-        if (t.length >= 20 && (t.match(/</g) || []).length >= 3) L.push(ln);
+        if (t.length >= 10) L.push(ln);
       })));
       if (!L.length) continue;
-      L.sort((a, b) => a.bbox.y0 - b.bbox.y0);
-      // آخر سطرين جنب بعض (الـ MRZ تحت الصفحة)
-      const pick = L.length >= 2 ? L.slice(-2) : L;
-      const x0 = Math.min(...pick.map((l) => l.bbox.x0)), x1 = Math.max(...pick.map((l) => l.bbox.x1));
-      const y0 = Math.min(...pick.map((l) => l.bbox.y0)), y1 = Math.max(...pick.map((l) => l.bbox.y1));
-      const angs = pick.map((l) => l.baseline && l.baseline.x1 > l.baseline.x0 ? Math.atan2(l.baseline.y1 - l.baseline.y0, l.baseline.x1 - l.baseline.x0) : 0);
-      const ang = angs.reduce((a, b) => a + b, 0) / angs.length;
-      const lh = (y1 - y0) / (pick.length >= 2 ? 2 : 1);
-      const px = (x1 - x0) * 0.06, py = lh * 0.9;
-      out.push({ x: (x0 - px) / k, y: (y0 - py) / k, w: (x1 - x0 + 2 * px) / k, h: (y1 - y0 + 2 * py) / k, ang });
-      if (pick.length >= 2) break;
+      // أكتر سطر فيه «<» هو غالباً سطر من الـ MRZ؛ بناخد حواليه سطر فوق وسطر تحت والقراية بعد كده بتختار
+      const lt = (l) => (l.text.match(/</g) || []).length;
+      const best = L.reduce((m, l) => (lt(l) > lt(m) ? l : m));
+      if (lt(best) < 6) continue;
+      const lh = best.bbox.y1 - best.bbox.y0;
+      const band = L.filter((l) => Math.abs((l.bbox.y0 + l.bbox.y1) / 2 - (best.bbox.y0 + best.bbox.y1) / 2) < lh * 3);
+      const x0 = Math.min(...band.map((l) => l.bbox.x0)), x1 = Math.max(...band.map((l) => l.bbox.x1));
+      const bl = best.baseline, ang = bl && bl.x1 > bl.x0 ? Math.atan2(bl.y1 - bl.y0, bl.x1 - bl.x0) : 0;
+      const cy = (best.bbox.y0 + best.bbox.y1) / 2, px = (x1 - x0) * 0.08;
+      const box = { x: (x0 - px) / k, y: (cy - lh * 3.2) / k, w: (x1 - x0 + 2 * px) / k, h: (lh * 6.4) / k };
+      out.push({ ...box, ang: deskew(img, box) });
+      break;
     }
     return out;
   }
@@ -183,6 +195,10 @@
     const nat = (line2chars || []).slice(10, 13).map((x) => x[0]).join("");
     const ok = (arr) => arr[0][0] === "P" && arr[1][0] === "<" && (MRZEngine.isCountry(arr.slice(2, 5).map((x) => x[0]).join("").replace(/</g, "")));
     const cands = [A, [["P", 50], ...A.slice(1)], [["P", 50], ["<", 50], ...A.slice(2)], [["P", 50], ["<", 50], ...A.slice(1, 43)], [A[0][0] === "P" ? A[0] : ["P", 50], ["<", 50], ...A.slice(1, 43)]];
+    // الدولة اتقرت كود مش موجود (EGU مثلاً) وقريبة من الجنسية اللي في السطر التاني (EGY): غالباً هي نفسها
+    const iss = A.slice(2, 5).map((x) => x[0]).join("");
+    if (MRZEngine.isCountry(nat) && !MRZEngine.isCountry(iss.replace(/</g, "")) && [...iss].filter((c, i) => c === nat[i]).length >= 2)
+      cands.push([["P", 50], ["<", 50], ...[...nat].map((c) => [c, 50]), ...A.slice(5)]);
     const score = (arr) => (ok(arr) ? 2 : 0) + (arr.slice(2, 5).map((x) => x[0]).join("") === nat ? 1 : 0);
     return cands.reduce((m, c) => (score(c) > score(m) ? c : m), A);
   }
@@ -253,5 +269,5 @@
     return { line1: j(A), line2: j(B), lowConf: unclear ? [] : low, unclear, tries: found.length };
   }
 
-  G.MRZOCR = { read, getWorker };
+  G.MRZOCR = { read, getWorker, _locate: locate, _crop: cropRot };
 })(window);
