@@ -63,3 +63,8 @@ td.v{direction:ltr;text-align:left;font-family:Consolas,monospace}
 .warn-card{border-color:#f0c987;background:#fffaf0}
 .foot{text-align:center;color:var(--muted);font-size:.85rem;padding:16px 12px calc(16px + env(safe-area-inset-bottom))}
 @media print{.top,.tabs,.panel,#editor,.actions,.foot{display:none!important}#result{display:block!important}body{background:#fff}.card,.verdict{break-inside:avoid}}
+
+.drop{cursor:default}.drop.over{border-color:var(--accent,#1f6feb);background:#eef5ff}
+.pick{display:flex;gap:8px;flex-wrap:wrap;justify-content:center;margin-top:10px}
+.pick .btn{display:inline-block;padding:10px 16px;border-radius:10px;background:#1f3b57;color:#fff;font-weight:700;cursor:pointer}
+.pick .btn.alt{background:#fff;color:#1f3b57;border:2px solid #1f3b57}

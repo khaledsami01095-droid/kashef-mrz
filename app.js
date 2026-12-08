@@ -132,9 +132,8 @@ function loadImage(file) {
 // نسخّن موديل القراءة أول ما المستخدم يفتح تاب الصورة، علشان أول فحص يبقى أسرع
 document.querySelector('[data-tab="image"]').addEventListener("click", () => MRZOCR.getWorker("mrz").catch(() => {}), { once: true });
 
-$("#file").addEventListener("change", async (e) => {
-  const file = e.target.files[0]; if (!file) return;
-  e.target.value = "";
+async function handleFile(file) {
+  if (!file || !/^image\//.test(file.type)) return;
   try {
     const img = await loadImage(file);
     $("#preview").src = img.src; $("#imgbox").classList.remove("hidden");
@@ -149,7 +148,12 @@ $("#file").addEventListener("change", async (e) => {
     setStatus("✓ اتقرا السطرين. راجعهم لو حابب، والفحص شغال دلوقتي.");
     runCheck();
   } catch (err) { setStatus(err.message || "حصلت مشكلة في قراءة الصورة", true); }
-});
+}
+for (const id of ["#file", "#cam"]) $(id).addEventListener("change", (e) => { const f = e.target.files[0]; e.target.value = ""; handleFile(f); });
+const dz = $("#drop");
+["dragenter", "dragover"].forEach(t => dz.addEventListener(t, (e) => { e.preventDefault(); dz.classList.add("over"); }));
+["dragleave", "drop"].forEach(t => dz.addEventListener(t, (e) => { e.preventDefault(); dz.classList.remove("over"); }));
+dz.addEventListener("drop", (e) => handleFile(e.dataTransfer.files[0]));
 
 // ---------- صفحة الدقة ----------
 let statsLoaded = false;
