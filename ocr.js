@@ -35,6 +35,43 @@
     x.drawImage(img, 0, sy, iw, sh, 0, 0, w, h);
     return c;
   }
+  // قص مستطيل من الصورة مع لفّه بزاوية (علشان صور الموبايل المايلة)
+  function cropRot(img, r, ang, targetW) {
+    const scale = targetW / r.w, w = Math.round(r.w * scale), h = Math.round(r.h * scale);
+    const c = document.createElement("canvas"); c.width = w; c.height = h;
+    const x = c.getContext("2d", { willReadFrequently: true });
+    x.imageSmoothingQuality = "high"; x.fillStyle = "#fff"; x.fillRect(0, 0, w, h);
+    x.translate(w / 2, h / 2); x.rotate(-ang); x.scale(scale, scale);
+    x.drawImage(img, -(r.x + r.w / 2), -(r.y + r.h / 2));
+    return c;
+  }
+  // بندوّر على مكان سطري الـ MRZ في الصورة كلها (السطور اللي فيها «<» كتير)، ونرجّع مستطيلهم وميلهم
+  async function locate(w, img) {
+    const iw = img.naturalWidth || img.width, ih = img.naturalHeight || img.height;
+    const out = [];
+    for (const W of [1600, 2400]) {
+      const k = W / iw, c = stretch(toCanvas(img, 0, 1, W));
+      const { data } = await w.recognize(c, {}, { blocks: true });
+      const L = [];
+      (data.blocks || []).forEach((b) => (b.paragraphs || []).forEach((pg) => (pg.lines || []).forEach((ln) => {
+        const t = (ln.text || "").replace(/\s/g, "");
+        if (t.length >= 20 && (t.match(/</g) || []).length >= 3) L.push(ln);
+      })));
+      if (!L.length) continue;
+      L.sort((a, b) => a.bbox.y0 - b.bbox.y0);
+      // آخر سطرين جنب بعض (الـ MRZ تحت الصفحة)
+      const pick = L.length >= 2 ? L.slice(-2) : L;
+      const x0 = Math.min(...pick.map((l) => l.bbox.x0)), x1 = Math.max(...pick.map((l) => l.bbox.x1));
+      const y0 = Math.min(...pick.map((l) => l.bbox.y0)), y1 = Math.max(...pick.map((l) => l.bbox.y1));
+      const angs = pick.map((l) => l.baseline && l.baseline.x1 > l.baseline.x0 ? Math.atan2(l.baseline.y1 - l.baseline.y0, l.baseline.x1 - l.baseline.x0) : 0);
+      const ang = angs.reduce((a, b) => a + b, 0) / angs.length;
+      const lh = (y1 - y0) / (pick.length >= 2 ? 2 : 1);
+      const px = (x1 - x0) * 0.06, py = lh * 0.9;
+      out.push({ x: (x0 - px) / k, y: (y0 - py) / k, w: (x1 - x0 + 2 * px) / k, h: (y1 - y0 + 2 * py) / k, ang });
+      if (pick.length >= 2) break;
+    }
+    return out;
+  }
   function gray(c) {
     const x = c.getContext("2d", { willReadFrequently: true }), d = x.getImageData(0, 0, c.width, c.height), p = d.data, g = new Float32Array(c.width * c.height);
     for (let i = 0, j = 0; i < p.length; i += 4, j++) g[j] = 0.299 * p[i] + 0.587 * p[i + 1] + 0.114 * p[i + 2];
@@ -108,11 +145,15 @@
     const w = await getWorker(lang, (p) => onStatus(`بقرا الحروف… ${Math.round(p * 100)}%`));
     const found = [];
     let step = 0;
-    for (const [top, h] of regions) {
+    onStatus("بدوّر على مكان السطرين في الصورة…");
+    const boxes = await locate(w, img).catch(() => []);
+    const ih = img.naturalHeight || img.height;
+    const srcs = [...boxes.map((b) => (tw) => cropRot(img, b, b.ang, tw)), ...regions.map(([top, h]) => (tw) => toCanvas(img, top, h, tw))];
+    for (const src of srcs) {
       for (let v = 0; v < variants.length; v++) {
         const [prep, k] = variants[v];
         onStatus(`بقرا الحروف… (قراية ${++step})`);
-        const { data } = await w.recognize(prep(toCanvas(img, top, h, Math.min(3000, Math.round(W * k)))), {}, { blocks: true, text: true });
+        const { data } = await w.recognize(prep(src(Math.min(3000, Math.round(W * k)))), {}, { blocks: true, text: true });
         for (const [a, b] of pairs(linesFrom(data))) {
           const A = fixStart(to44(a), b), B = to44(b), l1 = A.map((x) => x[0]).join(""), l2 = B.map((x) => x[0]).join("");
           found.push({ A, B, l1, l2, score: rate(l1, l2) });

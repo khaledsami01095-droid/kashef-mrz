@@ -60,6 +60,18 @@ async function runCheck() {
   try {
     lastReport = MRZEngine.check(line1, line2, source, lowConf);
     if (source === "image") { $("#l1").value = lastReport.lines[0]; $("#l2").value = lastReport.lines[1]; updateCount(); }
+    // لو القراية من الصورة بايظة (حاجات أساسية مش منطقية زي أول حرف ودولة مش موجودة)، ده غالباً غلط قراية مش تزوير:
+    // مابنديش حكم، وبنطلب صورة أوضح أو كتابة السطرين باليد (والكتابة باليد بتدّي الحكم الكامل)
+    const BASIC = ["FMT_DOCTYPE", "LG_ISSUER", "LG_NATIONALITY", "LG_DOB_VALID", "LG_EXP_VALID", "LG_SEX"];
+    const broken = lastReport.checks.filter((c) => BASIC.includes(c.id) && c.status === "fail").length;
+    if (source === "image" && broken >= 2) {
+      $("#result").classList.remove("hidden");
+      $("#result").innerHTML = `<div class="verdict lv-notice"><div class="vtxt"><h2>📷 الصورة ماتقرتش كويس — مفيش حكم</h2>
+        <p>الحروف اللي اتقرت مش منطقية (${broken} حاجات أساسية زي نوع الوثيقة أو كود الدولة أو التواريخ)، وده معناه إن القراية غلط مش إن الجواز مزوّر.</p>
+        <p>جرّب: صوّر السطرين اللي تحت الصفحة من قريب، والجواز مفرود ومستقيم، في إضاءة كويسة ومن غير لمعة. أو اكتب السطرين بإيدك فوق ودوس «افحص».</p></div></div>`;
+      source = "text"; lowConf = [];
+      return;
+    }
     render(lastReport);
   } catch (e) {
     $("#result").classList.remove("hidden");
