@@ -125,7 +125,9 @@
     }
     // خطة بديلة: لو أرقام التحقق ماعدّتش (مثلاً الصورة بخط غير OCR-B زي سكرين شوت)، نجرب الموديل العام
     const bestScore = found.reduce((m, f) => Math.max(m, f.score), -99);
-    if (lang !== "eng" && bestScore < 58) {
+    // لو قرايات موديل الجوازات متفقة (الصورة واضحة وبخط الجوازات)، مفيش داعي للطريقة البديلة
+    const agreed = found.length >= 2 && found.filter((f) => f.l2 === found[0].l2).length >= Math.ceil(found.length * 0.75);
+    if (lang !== "eng" && bestScore < 58 && !agreed) {
       onStatus("بجرب طريقة قراءة تانية…");
       const alt = await read(img, { lang: "eng", onStatus });
       // الخط مش خط جوازات، فمعلومة «اتفاق القرايات» مش موثوقة: نسيب الحكم لأرقام التحقق
@@ -150,11 +152,13 @@
   const CONF = { 0: "OQD8", O: "0QD", Q: "0O", D: "0O", 1: "IL7T", I: "1L", L: "1I", 7: "1Z", T: "1", M: "RN", R: "M", N: "HM", H: "N", U: "V0", V: "U", W: "V", 2: "Z", Z: "27", 5: "S6", S: "58", 8: "B3", B: "8", 6: "G5C", C: "6<", G: "6", 3: "8", 4: "A", A: "4", "<": "KC", K: "<" };
   const SPANS = [[0, 9, 9], [13, 19, 19], [21, 27, 27], [28, 42, 42]];
   const DIGITS_ONLY = new Set([9, 13, 14, 15, 16, 17, 18, 19, 21, 22, 23, 24, 25, 26, 27, 43]);
-  function autoFix(B) {
+  const cdOk = (str, [a, b, c]) => { const f = str.slice(a, b), cd = str[c]; return MRZEngine.compute(f) === cd || (c === 42 && /^<+$/.test(f) && (cd === "<" || cd === "0")); };
+  const compOk = (str) => MRZEngine.compute(str.slice(0, 10) + str.slice(13, 20) + str.slice(21, 43)) === str[43];
+  function autoFix(B, all) {
     B = B.map((x) => x.slice());
     const s = () => B.map((x) => x[0]).join("");
-    const cdOk = (str, [a, b, c]) => { const f = str.slice(a, b), cd = str[c]; return MRZEngine.compute(f) === cd || (c === 42 && /^<+$/.test(f) && (cd === "<" || cd === "0")); };
-    const compOk = (str) => MRZEngine.compute(str.slice(0, 10) + str.slice(13, 20) + str.slice(21, 43)) === str[43];
+    // بنصلّح بس لو فيه قراية حقيقية من القرايات كان الفحص ده فيها سليم
+    const anyOk = (sp) => all.some((f) => cdOk(f.l2, sp)), anyComp = all.some((f) => compOk(f.l2));
     const allOk = (str) => SPANS.every((sp) => cdOk(str, sp)) && compOk(str);
     const tryFix = (positions, ok) => {
       const opts = [];
@@ -169,8 +173,8 @@
       if (opts.length === 1 || (opts.length > 1 && opts.sort((a, b) => a[0] - b[0])[0][0] + 15 < opts[1][0])) { const [, i, alt] = opts[0]; B[i] = [alt, 40, B[i][0]]; return true; }
       return false;
     };
-    for (const sp of SPANS) if (!cdOk(s(), sp)) tryFix([...Array(sp[1] - sp[0] + 1).keys()].map((k) => sp[0] + k), (c) => cdOk(c, sp));
-    if (!compOk(s())) tryFix([...Array(44).keys()], allOk);
+    for (const sp of SPANS) if (!cdOk(s(), sp) && anyOk(sp)) tryFix([...Array(sp[1] - sp[0] + 1).keys()].map((k) => sp[0] + k), (c) => cdOk(c, sp));
+    if (!compOk(s()) && anyComp) tryFix([...Array(44).keys()], allOk);
     return { B };
   }
 
@@ -193,9 +197,14 @@
     let A = vote("A"), B = vote("B");
     const j = (x) => x.map((c) => c[0]).join("");
     if (rate(j(A), j(B)) < best.score) { A = best.A.map((c, i) => [c[0], A[i][1]]); B = best.B.map((c, i) => [c[0], B[i][1]]); }
-    B = autoFix(B).B;
+    B = autoFix(B, all).B;
+    // الفحص اللي فشل في كل القرايات (مفيش ولا قراية عدّته) مش غلطة قراءة: الحروف بتاعته تفضل «أكيدة»
+    // علشان الحكم يطلع مشبوه. ده بيقفل الطريق إن تصحيح بالصدفة يعدّي رقم مزوّر.
+    const l2 = j(B), strict = new Set();
+    SPANS.forEach((sp) => { if (!cdOk(l2, sp) && !all.some((f) => cdOk(f.l2, sp))) for (let i = sp[0]; i <= sp[2]; i++) strict.add(i); });
+    if (!compOk(l2) && !all.some((f) => compOk(f.l2))) for (let i = 0; i < 44; i++) strict.add(i);
     const low = [];
-    [A, B].forEach((l, k) => l.forEach(([, cf, seen], i) => { if (cf < 70) low.push(seen ? [k + 1, i, seen] : [k + 1, i]); }));
+    [A, B].forEach((l, k) => l.forEach(([, cf, seen], i) => { if (cf < 70 && !(k === 1 && strict.has(i))) low.push(seen ? [k + 1, i, seen] : [k + 1, i]); }));
     // لو حروف كتير في السطر التاني مش متفق عليها، الصورة نفسها مش واضحة:
     // مانعتبرش أي فشل «غلطة قراءة» (علشان مانعدّيش مزوّر)، ونطلب صورة أوضح
     const weak2 = low.filter(([l]) => l === 2).length;
