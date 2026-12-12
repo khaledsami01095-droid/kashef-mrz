@@ -4,19 +4,22 @@
    - بيجرب كذا معالجة للصورة وكذا منطقة، ويختار القراءة اللي أرقام التحقق فيها بتعدّي أكتر.
    - بيدمج القراءات حرف بحرف (تصويت) لما كذا قراءة تختلف في حرف. */
 (function (G) {
-  const TESS = "https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js";
+  const ROOT = new URL("./", document.currentScript ? document.currentScript.src : location.href);
+  const TESS = new URL("vendor/tesseract/tesseract.min.js", ROOT).href;
+  const WORKER_OPTIONS = { workerPath: new URL("vendor/tesseract/worker.min.js", ROOT).href, corePath: new URL("vendor/tesseract/tesseract-core-lstm.wasm.js", ROOT).href, workerBlobURL: false };
   const WL = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789<";
   const DATA = new URL("tessdata", document.currentScript ? document.currentScript.src : location.href).href;
   const workers = {};
+  let vizWorker, vizLanguage;
 
   function loadScript(src) {
-    return new Promise((ok, no) => { if (G.Tesseract) return ok(); const s = document.createElement("script"); s.src = src; s.onload = ok; s.onerror = () => no(new Error("تحميل مكتبة القراءة فشل — محتاج إنترنت أول مرة")); document.head.appendChild(s); });
+    return new Promise((ok, no) => { if (G.Tesseract) return ok(); const s = document.createElement("script"); s.src = src; s.onload = ok; s.onerror = () => no(new Error("تحميل مكتبة القراءة فشل. اتصل بالإنترنت وخلي الصفحة تكمّل تجهيز ملفات القراءة.")); document.head.appendChild(s); });
   }
   function getWorker(lang, onProgress) {
     if (!workers[lang]) workers[lang] = (async () => {
       await loadScript(TESS);
-      const opts = { logger: (m) => onProgress && m.status === "recognizing text" && onProgress(m.progress) };
-      if (lang !== "eng") Object.assign(opts, { langPath: DATA, gzip: false });
+      const opts = { ...WORKER_OPTIONS, langPath: DATA, gzip: lang !== "mrz", logger: (m) => onProgress && m.status === "recognizing text" && onProgress(m.progress) };
+
       const w = await Tesseract.createWorker(lang, 1, opts);
       await w.setParameters({ tessedit_char_whitelist: WL, tessedit_pageseg_mode: "6", load_system_dawg: "0", load_freq_dawg: "0" });
       return w;
@@ -173,7 +176,7 @@
         }
         // قرايتين بيتفقوا وكل أرقام التحقق عدّت: كفاية
         const ok = found.filter((f) => f.score >= 58);
-        if (ok.length >= 2 && ok[0].l2 === ok[1].l2) return finish(found);
+        if (ok.length >= 2 && ok[0].l2 === ok[1].l2) return { ...finish(found), vizBand: boxes[0] };
       }
       if (found.length) break; // لقينا السطرين في المنطقة دي
     }
@@ -188,7 +191,7 @@
       // بنقبلها بس لو كل أرقام التحقق عدّت فيها، علشان الجواز المزوّر مايعدّيش من الطريق ده
       if (alt && rate(alt.line1, alt.line2) >= 58) return { ...alt, fallback: true };
     }
-    return found.length ? finish(found) : null;
+    return found.length ? { ...finish(found), vizBand: boxes[0] } : null;
   }
 
   // «P<» أحياناً بيتقري غلط (F أو D بدل P، أو العلامة بتقع)
@@ -270,5 +273,30 @@
     return { line1: j(A), line2: j(B), lowConf: unclear ? [] : low, unclear, tries: found.length };
   }
 
-  G.MRZOCR = { read, getWorker, _locate: locate, _crop: cropRot };
+  async function readVIZ(img, band, language = "eng") {
+    const allowed = ["eng", "ara", "fra", "spa", "deu"];
+    const chosen = allowed.includes(language) ? language : "eng";
+    if (!vizWorker || vizLanguage !== chosen) {
+      if (vizWorker) await (await vizWorker).terminate();
+      vizLanguage = chosen;
+      vizWorker = (async () => {
+        await loadScript(TESS);
+        const w = await Tesseract.createWorker(chosen === "eng" ? "eng" : [chosen, "eng"], 1, {...WORKER_OPTIONS, langPath: DATA, gzip: true});
+        await w.setParameters({ tessedit_pageseg_mode: "11" });
+        return w;
+      })().catch(e => { vizWorker = null; throw e; });
+    }
+    const w = await vizWorker;
+    const height = img.naturalHeight || img.height, width = img.naturalWidth || img.width;
+    const ratio = band ? Math.min(1, (band.y + band.h * 0.18) / height) : 1;
+    if (ratio < 0.12) return {};
+    const results = [];
+    for (const pixels of [1600,2200]) {
+      const image = toCanvas(img, 0, ratio, Math.min(pixels, Math.max(1200, width * 2)));
+      const { data } = await w.recognize(image, {}, { blocks: true, text: true });
+      results.push(KashefVIZ.extract(data));
+    }
+    return KashefVIZ.combine(results);
+  }
+  G.MRZOCR = { read, readVIZ, getWorker, _locate: locate, _crop: cropRot };
 })(window);

@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#0f2a3d">
 <title>كاشف — فحص جوازات السفر</title>
 <link rel="stylesheet" href="style.css?v=13">
@@ -16,6 +17,8 @@
 </header>
 
 <main>
+  <p id="offline-status" class="hint" role="status">جاري تجهيز ملفات القراءة للعمل بدون إنترنت…</p>
+  <button id="install-app" class="btn" hidden>ثبّت التطبيق</button>
   <nav class="tabs" role="tablist">
     <button class="tab active" data-tab="image">📷 صورة الجواز</button>
     <button class="tab" data-tab="text">⌨️ كتابة السطرين</button>
@@ -26,12 +29,18 @@
     <div class="drop" id="drop">
       <span class="big">📷</span>
       <b>صوّر صفحة البيانات أو اختار صورة من جهازك</b>
-      <small>خلي السطرين اللي تحت الصفحة واضحين ومستقيمين — وعلى الكمبيوتر ممكن تسحب الصورة هنا</small>
+      <small>صوّر صفحة البيانات كاملة وخلي البيانات المطبوعة والسطرين واضحين ومستقيمين — وعلى الكمبيوتر ممكن تسحب الصورة هنا</small>
       <div class="pick">
         <label class="btn"><input type="file" id="cam" accept="image/*" capture="environment" hidden>📷 صوّر بالكاميرا</label>
         <label class="btn alt"><input type="file" id="file" accept="image/*" hidden>🖼️ اختار صورة جاهزة</label>
       </div>
     </div>
+    <p class="hint"><label for="viz-language">لغة البيانات المطبوعة:</label>
+      <select id="viz-language">
+        <option value="eng">English</option><option value="ara">العربية + English</option>
+        <option value="fra">Français + English</option><option value="spa">Español + English</option>
+        <option value="deu">Deutsch + English</option>
+      </select> اختار اللغة قبل اختيار الصورة. لو جواز ثنائي اللغة جرّب English أولًا.</p>
     <div id="imgbox" class="imgbox hidden"><img id="preview" alt="صورة الجواز"></div>
     <div id="ocrstatus" class="status hidden"></div>
   </section>
@@ -92,7 +101,9 @@
 <footer class="foot">🔒 الصورة بتتقري على جهازك ومابتتحفظش · النتيجة مؤشر اشتباه مش حكم قانوني</footer>
 
 <script src="engine.js?v=13"></script>
-<script src="ocr.js?v=13"></script>
-<script src="app.js?v=13"></script>
+<script src="viz.js?v=3"></script>
+<script src="ocr.js?v=16"></script>
+<script src="app.js?v=16"></script>
+<script src="pwa.js?v=1"></script>
 </body>
 </html>

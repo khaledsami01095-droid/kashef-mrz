@@ -3,6 +3,11 @@ const $ = (s) => document.querySelector(s);
 let lowConf = null;          // [[line,pos]] من قراءة الصورة
 let source = "text";
 let lastReport = null;
+let vizReadings = null;
+let vizUncertain = false;
+let imageJob = 0;
+let pendingFile = null;
+let readingImage = false;
 
 // ---------- التابات ----------
 document.querySelectorAll(".tab").forEach((t) => t.addEventListener("click", () => {
@@ -26,7 +31,7 @@ function updateCount() {
   const el = e.target, pos = el.selectionStart;
   el.value = el.value.toUpperCase();
   try { el.setSelectionRange(pos, pos); } catch (_) {}
-  source = "text"; lowConf = null; $("#confhint").textContent = "";
+  imageJob++; pendingFile = null; vizReadings = null; source = "text"; lowConf = null; $("#confhint").textContent = "";
   updateCount();
 }));
 updateCount();
@@ -40,7 +45,7 @@ async function loadSamples() {
     list.forEach((s) => {
       const b = document.createElement("button");
       b.textContent = s.label;
-      b.onclick = () => { $("#l1").value = s.line1; $("#l2").value = s.line2; source = "text"; lowConf = null; updateCount(); runCheck(); };
+      b.onclick = () => { $("#l1").value = s.line1; $("#l2").value = s.line2; imageJob++; pendingFile = null; vizReadings = null; source = "text"; lowConf = null; updateCount(); runCheck(); };
       box.appendChild(b);
     });
     const more = document.createElement("button");
@@ -59,6 +64,7 @@ async function runCheck() {
   const btn = $("#go"); btn.disabled = true; btn.textContent = "جاري الفحص…";
   try {
     lastReport = MRZEngine.check(line1, line2, source, lowConf);
+    if (source === "image" && vizReadings !== null) lastReport.viz_comparison = KashefVIZ.compare(vizReadings, lastReport.fields, vizUncertain || !!lowConf?.length || !!lastReport.ocr_fixes.length || lastReport.checks.some(c => c.id.startsWith("CD_") && c.status !== "pass"));
     if (source === "image") { $("#l1").value = lastReport.lines[0]; $("#l2").value = lastReport.lines[1]; updateCount(); }
     // لو القراية من الصورة بايظة (حاجات أساسية مش منطقية زي أول حرف ودولة مش موجودة)، ده غالباً غلط قراية مش تزوير:
     // مابنديش حكم، وبنطلب صورة أوضح أو كتابة السطرين باليد (والكتابة باليد بتدّي الحكم الكامل)
@@ -96,6 +102,16 @@ function mrzHtml(lines, checks) {
   return lines.map((l, k) => [...l].map((ch, i) => mark[k][i] ? `<span class="${mark[k][i]}">${esc(ch)}</span>` : esc(ch)).join("")).join("\n");
 }
 
+function renderViz(rows) {
+  if (!rows) return "";
+  const status = {match: "متطابق", different: "غير متطابق · راجع الصورة", review: "راجع اختلاف كتابة الاسم", unread: "القراءة غير مؤكدة"};
+  return `<div class="card"><h2>مقارنة البيانات المطبوعة (VIZ) مع MRZ</h2>
+    <p class="hint">قراءة مبدئية للحقول حسب اللغة المختارة. الاسم بكتابة مختلفة يحتاج مراجعة. اختلاف الحقول يستدعي المراجعة ولا يثبت التزوير.</p>
+    <table><thead><tr><th>الحقل</th><th>المطبوع</th><th>MRZ</th><th>المقارنة</th></tr></thead><tbody>
+    ${rows.map(x => `<tr><th>${esc(x.label)}</th><td dir="auto">${esc(x.viz || "—")}${x.derivedFromFullName ? " <small>(من الاسم الكامل)</small>" : ""}</td><td dir="auto">${esc(x.mrz || "—")}</td><td>${status[x.status]}</td></tr>`).join("")}
+    </tbody></table></div>`;
+}
+
 function render(r) {
   const order = { fail: 0, read_error: 1, warn: 2, pass: 3 };
   const checks = [...r.checks].sort((a, b) => order[a.status] - order[b.status]);
@@ -120,6 +136,7 @@ function render(r) {
     ${fixes}
   </div>
   <div class="card"><h2>البيانات المقروءة</h2><table>${rows.map(([k, v]) => `<tr><th>${k}</th><td class="v">${esc(v)}</td></tr>`).join("")}</table></div>
+  ${renderViz(r.viz_comparison)}
   <div class="card"><h2>الفحوصات (${r.counts.total})</h2><ul class="checks">
     ${checks.map((c) => `<li><span class="ic ${c.status}">${ICON[c.status]}</span><div>${esc(c.message)}
       ${c.expected != null && c.status !== "pass" ? `<small>المتوقع: <b dir="ltr">${esc(c.expected)}</b> · الموجود: <b dir="ltr">${esc(c.found)}</b></small>` : ""}
@@ -146,12 +163,28 @@ document.querySelector('[data-tab="image"]').addEventListener("click", () => MRZ
 
 async function handleFile(file) {
   if (!file || !/^image\//.test(file.type)) return;
+  const job = ++imageJob;
+  vizReadings = null;
+  lastReport = null;
+  $("#result").classList.add("hidden");
+  $("#result").replaceChildren();
+  if (readingImage) { pendingFile = file; return; }
+  readingImage = true;
   try {
     const img = await loadImage(file);
+    if (job !== imageJob) { URL.revokeObjectURL(img.src); return; }
+    const old = $("#preview").getAttribute("src");
+    if (old?.startsWith("blob:")) URL.revokeObjectURL(old);
     $("#preview").src = img.src; $("#imgbox").classList.remove("hidden");
     setStatus("بجهّز موديل قراءة حروف الجوازات… (أول مرة بس بياخد ثواني)");
     const r = await MRZOCR.read(img, { onStatus: setStatus });
+    if (job !== imageJob) return;
     if (!r) { setStatus("ملقيتش سطري الـ MRZ في الصورة. قرّب الكاميرا على السطرين اللي تحت الصفحة وخليهم مستقيمين، أو اكتبهم بإيدك تحت.", true); return; }
+    setStatus("بقرا البيانات المطبوعة أعلى الصفحة للمقارنة…");
+    const readings = await MRZOCR.readVIZ(img, r.vizBand, $("#viz-language").value).catch(() => ({}));
+    if (job !== imageJob) return;
+    vizReadings = readings;
+    vizUncertain = r.unclear || r.fallback;
     $("#l1").value = r.line1; $("#l2").value = r.line2;
     lowConf = r.lowConf; source = "image"; updateCount();
     $("#confhint").textContent = r.unclear ? "⚠️ الصورة مش واضحة كفاية — النتيجة ممكن تتأثر. صوّر تاني في إضاءة أحسن والسطرين مستقيمين وقريبين."
@@ -159,7 +192,8 @@ async function handleFile(file) {
       : lowConf.length ? `في ${lowConf.length} حرف القراءة فيهم مش أكيدة — راجع السطرين لو حابب.` : "";
     setStatus("✓ اتقرا السطرين. راجعهم لو حابب، والفحص شغال دلوقتي.");
     runCheck();
-  } catch (err) { setStatus(err.message || "حصلت مشكلة في قراءة الصورة", true); }
+  } catch (err) { if (job === imageJob) setStatus(err.message || "حصلت مشكلة في قراءة الصورة", true); }
+  finally { readingImage = false; const next = pendingFile; pendingFile = null; if (next) handleFile(next); }
 }
 for (const id of ["#file", "#cam"]) $(id).addEventListener("change", (e) => { const f = e.target.files[0]; e.target.value = ""; handleFile(f); });
 const dz = $("#drop");
